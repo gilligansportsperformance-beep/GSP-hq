@@ -72,26 +72,26 @@ const assert = (c, m) => { if (!c) throw new Error('ASSERT: ' + m); console.log(
     for (const id of ids) {
       await p.goto(BASE + `#/athlete/${id}/evaluation`); await p.waitForTimeout(250);
       const t = await p.innerText('#view');
-      assert(!t.includes('went wrong') && t.includes('Athlete profile') && t.includes('Estimated 1RM'), 'evaluation tab renders ' + id.slice(-4));
+      assert(!t.includes('went wrong') && /Force-plate profile|Jumps|No evaluation yet/.test(t) && t.includes('Estimated 1RM'), 'evaluation tab renders ' + id.slice(-4));
     }
     await p.goto(BASE + `#/athlete/${ids[1]}/evaluation`); await p.waitForTimeout(300);
     await p.screenshot({ path: `${SP}/v5-${label}-evaluation.png`, fullPage: true });
     // new evaluation via form
     await p.click('.top-actions [data-act=newEval]'); await p.waitForTimeout(200);
     const fill = async (k, vals) => { for (let i = 0; i < vals.length; i++) await p.fill(`[data-tr="${k}"][data-i="${i}"]`, String(vals[i])); };
-    await fill('cmj', [20.1, 20.5, 19.9]); await fill('cmjPF', [2400, 2450, 2420]); await fill('sj', [18.2, 18.6, 18.0]); await fill('imtpPF', [3500, 3900, 3550]);
-    await p.click('.modal details.group summary'); await p.fill('[data-one=rsiMod]', '0.62');
-    const out = await p.innerText('#evalOut');
-    assert(out.includes('Profile') && out.includes('IMTP: trials differ'), 'live profile + IMTP >250 N warning: ' + out.replace(/\n/g, ' '));
+    const profBefore = await st(id => athleteProfileSummary(id)?.testId || null, ids[1]);
+    await fill('cmj', [20.1, 20.5, 19.9]); await fill('sj', [18.2, 18.6, 16.0]);
+    const out = await p.innerText('.modal [data-ratio]');
+    assert(out.includes('CMJ ÷ NCMJ ratio') && out.includes('NCMJ height: trials vary'), 'live CMJ ÷ NCMJ ratio + trial warning: ' + out.replace(/\n/g, ' '));
     if (label === 'iphone') await p.screenshot({ path: `${SP}/v5-iphone-evalform.png`, fullPage: false });
     await submit(); await p.waitForTimeout(400);
-    const saved = await st(id => S.tests.filter(t => t.athleteId === id && t.date === today()).pop(), ids[1]);
-    assert(saved.evaluation && saved.trials.imtpPF.length === 3 && Math.abs(saved.m.imtpPF - 3650) < 0.01 && Math.abs(saved.m.cmj - 20.1666 * 2.54) < 0.01, 'evaluation saved: trial means (inches → cm)');
-    const prof = await st(id => athleteProfileSummary(id), ids[1]);
-    assert(prof && Math.abs(prof.dsi - 2423.33 / 3650) < 0.001, `profile uses this evaluation (DSI ${prof.dsi.toFixed(3)}, ${prof.label})`);
+    const saved = await st(id => S.tests.filter(t => t.athleteId === id && t.date === today() && t.evaluation).pop(), ids[1]);
+    assert(saved.evaluation && saved.device === 'OVR Jump' && saved.trials.sj.length === 3 && Math.abs(saved.m.cmj - 20.1666 * 2.54) < 0.01 && Math.abs(saved.m.sj - 17.6 * 2.54) < 0.01, 'evaluation saved on OVR Jump: trial means (inches → cm)');
+    const profAfter = await st(id => athleteProfileSummary(id)?.testId || null, ids[1]);
+    assert(profAfter === profBefore, 'an OVR Jump evaluation has no CMJ force or IMTP, so the force-plate profile is unchanged');
     assert(p.url().includes('#/evalreport/'), 'a new evaluation opens its report');
     await p.goto(BASE + `#/athlete/${ids[1]}/evaluation`); await p.waitForTimeout(300);
-    assert((await p.innerText('#view')).toLowerCase().includes('trials differ'), 'trial-quality warning shown on tab');
+    assert((await p.innerText('#view')).includes('CMJ ÷ NCMJ'), 'the Jumps card shows the ratio');
     // VBT tab + profile test modal
     await p.goto(BASE + `#/athlete/${ids[1]}/vbt`); await p.waitForTimeout(300);
     assert((await p.innerText('#view')).includes('Estimated 1RM'), 'VBT tab shows estimated 1RM card');

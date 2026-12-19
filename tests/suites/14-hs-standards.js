@@ -93,24 +93,23 @@ const assert = (c, m) => { if (!c) throw new Error('ASSERT: ' + m); console.log(
   await p.goto(BASE + `#/athlete/${ids.nobm}`); await p.waitForTimeout(300);
   assert((await p.innerText('.std-card')).includes('Add body mass to the test to grade: Force at 100 ms (relative)'), 'relative results without body mass: says what’s needed');
 
-  console.log('== Evaluation form collects the standards metrics');
+  console.log('== An OVR Jump evaluation leaves the force-plate grades alone (v1.34)');
   await p.goto(BASE + `#/athlete/${ids.boy}/evaluation`); await p.waitForTimeout(300);
   assert((await p.locator('.card').filter({ has: p.locator('h3', { hasText: /^Percentiles$/ }) }).innerText()).includes('Good'), 'Evaluation tab: the level shows under each result in the percentile card');
   await p.click('.top-actions [data-act=newEval]'); await p.waitForTimeout(300);
-  const ones = await p.$$eval('.modal [data-one]', els => els.map(e => e.dataset.one));
-  assert(['cmjPP', 'imtpF200', 'imtpImp', 'imtpRfd', 'dlPlf', 'dlPlfRel', 'dlTts'].every(k => ones.includes(k)) && await p.locator('.modal [data-tr=vj]').count() === 3, 'peak power, F200, impulse, peak RFD, Abalakov trials and drop landing are in the form');
-  await p.fill('.modal [data-tr=cmj][data-i="0"]', '18'); await p.fill('.modal [data-tr=vj][data-i="0"]', '21');
-  await p.fill('.modal [data-one=cmjPP]', '3600'); await p.fill('.modal [data-one=imtpF200]', '1800'); await p.click('.modal summary:has-text("Drop landing")'); await p.fill('.modal [data-one=dlTts]', '0.8'); await p.fill('.modal [name=bm]', '154');
+  assert(await p.locator('.modal [data-one]').count() === 0 && await p.locator('.modal [data-tr=vj]').count() === 0 && await p.locator('.modal [data-tr=imtpPF]').count() === 0, 'no force-plate metrics, Abalakov or IMTP in the form');
+  await p.fill('.modal [data-tr=cmj][data-i="0"]', '18'); await p.fill('.modal [data-tr=sj][data-i="0"]', '16'); await p.fill('.modal [name=bm]', '154');
   await submit(); await p.waitForTimeout(400);
-  const ev = await st(id => { const t = testsFor(id).filter(x => x.evaluation).pop(); return { m: t.m, tm: testMetrics(t) }; }, ids.boy);
-  assert(ev.m.cmjPP === 3600 && ev.m.imtpF200 === 1800 && ev.m.dlTts === 0.8 && near(ev.m.vj, 21 * 2.54, 1e-9) && ev.tm.imtpF200Rel > 0 && ev.tm.cmjRelPP > 0 && ev.tm.armSwing > 0, 'saved, with relative power, relative F200 and arm swing gain calculated');
+  const ev = await st(id => { const a = getAthlete(id), t = testsFor(id).filter(x => x.evaluation).pop(); return { dev: t.device, cmj: stdLatest(a, 'cmj'), eur: stdLatest(a, 'eur') }; }, ids.boy);
+  assert(ev.dev === 'OVR Jump' && near(ev.cmj.v, 19.5 * 2.54, 1e-9) && ev.cmj.lv === 2, 'the CMJ standard still grades the last force-plate height (19.5 in, Good), not the OVR Jump one');
+  assert(near(ev.eur.v, 18 / 16, 1e-9) && ev.eur.target, 'the CMJ ÷ NCMJ ratio target uses the OVR Jump evaluation (a ratio, so the method cancels out)');
 
   console.log('== Percentiles show the standard');
   await p.goto(BASE + '#/percentiles?k=cmj'); await p.waitForTimeout(400);
   const pc = await p.innerText('#view');
   assert(await p.locator('.pct-row.has-std').count() >= 5 && /HS standard/i.test(pc), 'each athlete row has an HS standard column');
   const liam = await p.innerText('.pct-row:has-text("Liam Carter")');
-  assert(liam.includes('18.0 in') && /Average/.test(liam) && liam.includes('boys 14–18') && await p.locator('.pct-row:has-text("Liam Carter") .std-meter').count() === 1, 'the level and a meter next to the GSP percentile');
+  assert(liam.includes('19.5 in') && /Good/.test(liam) && liam.includes('boys 14–18') && await p.locator('.pct-row:has-text("Liam Carter") .std-meter').count() === 1, `the level and a meter next to the GSP percentile (force-plate heights only: ${liam.replace(/\s+/g, ' ')})`);
   assert(pc.includes('High-school standards · Jump height') && (await p.innerText('.std-m')).includes('23+') && (await p.innerText('.std-m')).includes('18+'), 'the boys’ and girls’ numbers for the test are on the page');
   assert(await fits(), 'percentile page fits the iPhone screen');
   await p.screenshot({ path: SP + '/v110-percentiles.png', fullPage: true });
@@ -135,7 +134,7 @@ const assert = (c, m) => { if (!c) throw new Error('ASSERT: ' + m); console.log(
   await p.screenshot({ path: SP + '/v110-fpai-standards.png', fullPage: true });
   const ai = await st(id => ({ ctx: athleteContext(id), sys: aiSystemPrompt(), an: fpAnalyze(getAthlete(id)) }), ids.boy);
   assert(ai.sys.includes('boys Poor <14 in, Average 15–18 in, Good 19–22 in, Elite 23+ in') && ai.sys.includes('coach\'s standards'), 'the AI is given the full chart');
-  assert(ai.ctx.includes('Countermovement jump Jump height 18.0 in: Average') && ai.an.sections[0].title === 'High-school standards', 'the AI sees the athlete’s levels; the analyzer lists them first');
+  assert(ai.ctx.includes('Countermovement jump Jump height 19.5 in: Good') && ai.an.sections[0].title === 'High-school standards', 'the AI sees the athlete’s levels; the analyzer lists them first');
   await p.goto(BASE + '#/fpai/guide'); await p.waitForTimeout(250);
   await p.click('summary:has-text("Force at 100 ms")'); await p.waitForTimeout(100);
   assert((await p.innerText('details[open]')).includes('Boys: Poor < 0.6 × BW · Average 0.7–1.1 × BW'), 'metric guide shows the standard');

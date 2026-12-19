@@ -1,5 +1,6 @@
 // Performance HQ end-to-end tests — v1.19: the evaluation report (high-school standards by sex and age,
-// numbers and levels only, no AI) and the trimmed evaluation (no asymmetry, calf push or 10 yd build fly)
+// numbers and levels only, no AI) and the trimmed evaluation (no asymmetry, calf push or 10 yd build fly).
+// v1.34: evaluations are entered on OVR Jump; a force-plate evaluation (seeded here) keeps its graded report.
 // Run all suites with:  npm test   (see CLAUDE.md)
 const { chromium, devices } = require('playwright');
 const SP = process.env.OUT_DIR || '.', BASE = (process.env.BASE_URL || 'http://localhost:8080/');
@@ -25,18 +26,13 @@ const assert = (c, m) => { if (!c) throw new Error('ASSERT: ' + m); console.log(
     return { sam: sam.id, kid: kid.id, nos: nos.id };
   });
 
-  console.log('== Enter the evaluation → the report');
-  await p.goto(BASE + `#/athlete/${A.sam}/evaluation`); await p.waitForTimeout(300);
-  await p.click('.top-actions [data-act=newEval]'); await p.waitForTimeout(300);
+  console.log('== A force-plate evaluation → its report');
+  const tid0 = await st(id => upsert('tests', { athleteId: id, date: addDays(today(), -5), evaluation: true, isoType: 'IMTP', sides: {}, notes: 'Evaluation', bodyMassKg: U.massIn(165),
+    m: { sprint10yd: 1.66, fly10yd: 1.02, proAgility: 4.62, cmj: 20 * 2.54, cmjPF: 2123.33, sj: 17.2 * 2.54, imtpPF: 2723.33, rsiMod: 0.40, ttt: 0.80, brakeRfd: 11000 },
+    trials: { sprint10yd: [1.70, 1.66], cmj: [20.4 * 2.54, 20 * 2.54, 19.6 * 2.54] }, screen: { ohs: { score: 4, notes: 'Knees cave slightly' } } }).id, A.sam);
+  await p.goto(BASE + `#/evalreport/${tid0}`); await p.waitForTimeout(400);
+  const tid = tid0;
   const fill = async (k, vals) => { for (let i = 0; i < vals.length; i++) await p.fill(`.modal [data-tr=${k}][data-i="${i}"]`, String(vals[i])); };
-  await p.fill(`${top} >> input[name=bm]`, '165');
-  await fill('sprint10yd', ['1.70', '1.66']); await fill('fly10yd', ['1.05', '1.02']); await fill('proAgility', ['4.62', '4.70']);
-  await fill('cmj', ['20', '20.4', '19.6']); await fill('cmjPF', ['2100', '2150', '2120']); await fill('sj', ['17.2', '17.4', '17.0']); await fill('imtpPF', ['2700', '2750', '2720']);
-  await p.fill('.modal [data-one=rsiMod]', '0.40'); await p.fill('.modal [data-one=ttt]', '0.80'); await p.fill('.modal [data-one=brakeRfd]', '11000');
-  await p.click('.modal [data-ms=ohs][data-v="4"]'); await p.fill('.modal [data-msn=ohs]', 'Knees cave slightly');
-  await submit(); await p.waitForTimeout(600);
-  assert(/#\/evalreport\//.test(p.url()), 'saving the evaluation opens its report');
-  const tid = p.url().split('/').pop();
   let rep = await p.innerText('#evalRepView');
   assert(rep.includes('Initial Evaluation') && rep.toLowerCase().includes('starting point') && rep.includes('Sam Rivera') && rep.includes('Age 16') && rep.includes('Male') && rep.includes('Football'), 'header: name, sport, age at the evaluation, sex');
   assert(rep.includes('Age 16 at the evaluation: graded against') && rep.includes('high-school standards for boys aged 14–18'), 'says which standards and age it uses');
@@ -72,6 +68,16 @@ const assert = (c, m) => { if (!c) throw new Error('ASSERT: ' + m); console.log(
   await p.goto(BASE + `#/athlete/${A.sam}/evaluation`); await p.waitForTimeout(300);
   await p.click(`#view a[href="#/evalreport/${tid}"]`); await p.waitForTimeout(400);
   assert(p.url().endsWith(`#/evalreport/${tid}`), 'the Report button in the evaluation history opens it again');
+  assert(await st(id => getRec('tests', id).device === undefined && getRec('tests', id).m.imtpPF === 2723.33, tid), 'editing a force-plate evaluation keeps it a force-plate test, IMTP included');
+
+  console.log('== A new evaluation (OVR Jump) → its report');
+  await p.goto(BASE + `#/athlete/${A.sam}/evaluation`); await p.waitForTimeout(300);
+  await p.click('.top-actions [data-act=newEval]'); await p.waitForTimeout(300);
+  await fill('sprint10yd', ['1.68', '1.64']); await fill('cmj', ['21', '21.2', '20.8']); await fill('sj', ['19', '19.2']);
+  await submit(); await p.waitForTimeout(600);
+  assert(/#\/evalreport\//.test(p.url()) && !p.url().endsWith(tid), 'saving a new evaluation opens its report');
+  rep = await p.innerText('#evalRepView');
+  assert(rep.includes('Re-evaluation') && rep.includes('The initial evaluation was on') && (await rowOf('Jump height')).includes('OVR Jump: not graded') && (await rowOf('CMJ ÷ NCMJ ratio')).includes('In target'), 'a re-evaluation on OVR Jump: heights not graded, the CMJ ÷ NCMJ ratio against its target');
 
   console.log('== Old evaluations, other ages, no sex');
   const old = await st(id => upsert('tests', { athleteId: id, date: addDays(today(), -40), evaluation: true, isoType: 'IMTP', sides: {}, bodyMassKg: 75, m: { cmj: 45, brakeAsym: 12, propAsym: 8, calfIsoL: 1500, calfIsoR: 1400, fly10yd10: 1.0, imtpAsym: 5 } }).id, A.sam);

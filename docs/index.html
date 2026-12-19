@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-MQZ30YhQOcbuFI7R/ZaidUhqai6Z8+v2r3p9kT8+/Mg='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' https://api.anthropic.com https://api.github.com; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-pjJZ1ABTT9Zx464mAwqiBald2Nq/SZnWMZkliinyIi0='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' https://api.anthropic.com https://api.github.com; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#f3f5f8">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -2075,6 +2075,11 @@ input.bad { border-color: var(--bad) !important; box-shadow: 0 0 0 3px color-mix
 .ht-sum { margin: 8px 4px 0; color: var(--text-2); line-height: 1.5; }
 .ie-rx.ht .ie-fpnote { padding-bottom: 10px; align-self: end; color: var(--text-3); font-size: 12.5px; }
 
+/* ---------- v1.34: the evaluation on OVR Jump (CMJ ÷ NCMJ ratio, depth jump trial) ---------- */
+.ev-ratio { margin-top: 2px; line-height: 1.6; }
+.ev-ratio .std-lv { vertical-align: 1px; }
+.ev-warn { color: var(--warn); margin-top: 4px; }
+
 </style>
 </head>
 <body>
@@ -2086,7 +2091,7 @@ input.bad { border-color: var(--bad) !important; box-shadow: 0 0 0 3px color-mix
 /* =========================================================
    Core: utilities, dates, units, storage, state, router
    ========================================================= */
-const APP_VERSION = '1.33.0';
+const APP_VERSION = '1.34.0';
 const APP_NAME = 'GSP HQ';
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -11128,7 +11133,7 @@ A.lbPrint = () => window.print();
 /* ---- 89-eval.js ---- */
 /* =========================================================
    Estimated 1RM engine (back squat, front squat, bench press, trap bar deadlift)
-   and the athlete Evaluation tab (force-plate profile quadrant)
+   and the athlete Evaluation tab (the evaluation form on OVR Jump since v1.34, the force-plate profile quadrant)
    ========================================================= */
 Object.assign(REFS, {
   lesuer1997: { cite: 'LeSuer DA, McCormick JH, Mayhew JL, Wasserstein RL, Arnold MD. The accuracy of prediction equations for estimating 1-RM performance in the bench press, squat, and deadlift. J Strength Cond Res. 1997;11(4):211–213.', what: 'Rep-based 1RM equations (e.g. Brzycki, Epley) are most accurate when sets are taken close to failure with ≤10 reps.' },
@@ -11394,41 +11399,38 @@ function quadrantSvg(points, size = 320) {
   return svg + '</svg>';
 }
 
-/* ---------- Evaluation tab ---------- */
+/* ---------- Evaluation tab ----------
+   v1.34: the evaluation is done on OVR Jump (no force plate). The force-plate profile (DSI × EUR) needs CMJ
+   force and an IMTP, so it only shows for athletes who have force-plate evaluations. */
 function athEvaluation(a) {
   const profiles = athleteProfiles(a.id);
   const last = profiles[profiles.length - 1];
   const tests = testsFor(a.id);
-  const latestAny = tests[tests.length - 1];
-  const lm = latestAny ? testMetrics(latestAny) : {};
-  const need = [['cmj', 'CMJ jump height'], ['cmjPF', 'CMJ peak propulsive force'], ['sj', 'Squat jump height'], ['imtpPF', 'IMTP peak force']];
-  const missing = need.filter(([k]) => !tests.slice(-3).some(t => testMetrics(t)[k] != null));
   const P = last ? PROFILES[last.primary] : null;
   const quality = last?.trials ? trialQuality(last.trials) : [];
   const supp = last ? (() => { const t = tests.find(x => x.id === last.testId), m = testMetrics(t); return [['djRsi', 'Drop jump RSI'], ['rsiMod', 'mRSI'], ['ttt', 'Time to takeoff'], ['brakeRfd', 'Braking RFD'], ['relBrakeF', 'Rel. braking force'], ['relPropF', 'Rel. propulsive force'], ['imtpRel', 'Rel. IMTP force']].filter(([k]) => m[k] != null).map(([k, l]) => `<div class="tile"><div class="t-name">${l}</div><div class="t-val">${esc(fmtMetric(M[k], m[k], false))} <small>${esc(metricUnit(M[k]) || '')}</small></div></div>`).join(''); })() : '';
+  const profCard = last ? `<div class="card"><div class="card-head"><h3>Force-plate profile</h3><span class="sub">${esc(fmtDateFull(last.date))}</span></div>
+      <div class="quad-wrap">${quadrantSvg(profiles.slice(-6))}</div>
+      <div class="prof-result" style="--pc:${P.color}"><div class="prof-name">${esc(P.label)}${last.secondary ? ` <span>with ${esc(PROFILES[last.secondary].label.toLowerCase())} tendency</span>` : ''}</div>
+        <div class="prof-nums"><span>DSI <b>${fmtNum(last.dsi, 2)}</b> <em>${esc(last.yLevel === 'typical' ? 'typical (0.60–0.80)' : `${last.yLevel} ${last.y > 0 ? 'elastic' : 'strength'}`)}</em></span><span>EUR <b>${fmtNum(last.eur, 2)}</b> <em>${esc(last.xLevel === 'typical' ? 'typical (1.00–1.20)' : `${last.xLevel} ${last.x > 0 ? 'concentric' : 'eccentric'}`)}</em></span></div>
+        <p class="muted small" style="margin:8px 0 0">${esc(P.what)}</p>
+        <div class="in-action" style="margin-top:10px"><b>Training priority:</b> ${esc(P.train)}${last.secondary ? `<br><b>Also:</b> ${esc(PROFILES[last.secondary].train)}` : ''}</div>
+        ${refLinks(P.refs)}</div>
+      ${quality.length ? `<div class="banner warn" style="margin:12px 0 0">${icon('alert')}<div class="grow small">${quality.map(esc).join('<br>')}</div></div>` : ''}
+      ${last.isoDate !== last.date ? `<p class="faint small" style="margin:8px 0 0">IMTP from ${esc(fmtDate(last.isoDate))} paired with jumps from ${esc(fmtDate(last.date))} (within 7 days).</p>` : ''}
+      <p class="faint small" style="margin:8px 0 0">From the force-plate evaluations. It needs CMJ force and an IMTP, which OVR Jump doesn’t measure, so evaluations on OVR Jump don’t move it.</p></div>` : '';
+  const left = [screenCard(a), speedCard(a), jumpCard(a), profCard,
+    supp ? `<div class="card"><div class="card-head"><h3>Supporting force-plate data</h3><span class="sub">same evaluation</span></div><div class="tiles">${supp}</div></div>` : '',
+    singleLegCard(a),
+    last ? `<div class="card prose small"><b>How the force-plate profile works.</b> Two published, device-independent ratios place the athlete:
+      <ul><li><b>Elastic ↔ Strength</b> — Dynamic Strength Index = CMJ peak propulsive force ÷ IMTP peak force. Above 0.80 the athlete already expresses most of their strength ballistically (elastic); below 0.60 they have strength they can’t yet express quickly (strength).</li>
+      <li><b>Eccentric ↔ Concentric</b> — Eccentric Utilisation Ratio = CMJ height ÷ squat-jump height. Above ~1.20 the countermovement adds a lot (eccentric); below 1.00 it adds little (concentric). Typical range 1.0–1.2.</li></ul>
+      The dot sits in the region of whichever quality deviates most from typical; inside the centre circle is <b>Balanced</b>. The dashed square marks the published thresholds. Ratios come from the same session, so device and body-mass differences cancel out. Previous evaluations show as a trail.
+      ${refLinks(['sheppard2011', 'comfort2018', 'mcguigan2006'])}</div>` : ''].filter(Boolean).join('');
   const body = `
     <div class="grid two">
       <div class="col">
-        ${screenCard(a)}
-        ${speedCard(a)}
-        <div class="card"><div class="card-head"><h3>Athlete profile</h3>${last ? `<span class="sub">${esc(fmtDateFull(last.date))}</span>` : ''}</div>
-          ${last ? `<div class="quad-wrap">${quadrantSvg(profiles.slice(-6))}</div>
-            <div class="prof-result" style="--pc:${P.color}"><div class="prof-name">${esc(P.label)}${last.secondary ? ` <span>with ${esc(PROFILES[last.secondary].label.toLowerCase())} tendency</span>` : ''}</div>
-              <div class="prof-nums"><span>DSI <b>${fmtNum(last.dsi, 2)}</b> <em>${esc(last.yLevel === 'typical' ? 'typical (0.60–0.80)' : `${last.yLevel} ${last.y > 0 ? 'elastic' : 'strength'}`)}</em></span><span>EUR <b>${fmtNum(last.eur, 2)}</b> <em>${esc(last.xLevel === 'typical' ? 'typical (1.00–1.20)' : `${last.xLevel} ${last.x > 0 ? 'concentric' : 'eccentric'}`)}</em></span></div>
-              <p class="muted small" style="margin:8px 0 0">${esc(P.what)}</p>
-              <div class="in-action" style="margin-top:10px"><b>Training priority:</b> ${esc(P.train)}${last.secondary ? `<br><b>Also:</b> ${esc(PROFILES[last.secondary].train)}` : ''}</div>
-              ${refLinks(P.refs)}</div>
-            ${quality.length ? `<div class="banner warn" style="margin:12px 0 0">${icon('alert')}<div class="grow small">${quality.map(esc).join('<br>')}</div></div>` : ''}
-            ${last.isoDate !== last.date ? `<p class="faint small" style="margin:8px 0 0">IMTP from ${esc(fmtDate(last.isoDate))} paired with jumps from ${esc(fmtDate(last.date))} (within 7 days).</p>` : ''}` :
-          emptyState_('target', 'No profile yet', `The profile needs four results from the same evaluation (IMTP may be within 7 days): ${need.map(n => n[1]).join(', ')}.${missing.length ? ` Missing recently: <b>${missing.map(n => esc(n[1])).join(', ')}</b>.` : ''}`, `<button class="btn primary" data-act="newEval" data-a="${a.id}">${icon('plus', 'sm')}New evaluation</button>`)}
-        </div>
-        ${supp ? `<div class="card"><div class="card-head"><h3>Supporting force-plate data</h3><span class="sub">same evaluation</span></div><div class="tiles">${supp}</div></div>` : ''}
-        ${singleLegCard(a)}
-        <div class="card prose small"><b>How the profile works.</b> Two published, device-independent ratios place the athlete:
-          <ul><li><b>Elastic ↔ Strength</b> — Dynamic Strength Index = CMJ peak propulsive force ÷ IMTP peak force. Above 0.80 the athlete already expresses most of their strength ballistically (elastic); below 0.60 they have strength they can’t yet express quickly (strength).</li>
-          <li><b>Eccentric ↔ Concentric</b> — Eccentric Utilisation Ratio = CMJ height ÷ squat-jump height. Above ~1.20 the countermovement adds a lot (eccentric); below 1.00 it adds little (concentric). Typical range 1.0–1.2.</li></ul>
-          The dot sits in the region of whichever quality deviates most from typical; inside the centre circle is <b>Balanced</b>. The dashed square marks the published thresholds. Ratios come from the same session, so device and body-mass differences cancel out. Previous evaluations show as a trail.
-          ${refLinks(['sheppard2011', 'comfort2018', 'mcguigan2006'])}</div>
+        ${left || `<div class="card">${emptyState_('target', 'No evaluation yet', 'An evaluation records the movement screen, speed &amp; agility and the jumps: CMJ, NCMJ and depth jump on OVR Jump, and the broad jump.', `<button class="btn primary" data-act="newEval" data-a="${a.id}">${icon('plus', 'sm')}New evaluation</button>`)}</div>`}
       </div>
       <div class="col">
         <div class="card"><div class="card-head"><h3>Evaluation history</h3><button class="btn sm primary" data-act="newEval" data-a="${a.id}">${icon('plus', 'sm')}New evaluation</button></div>
@@ -11440,52 +11442,72 @@ function athEvaluation(a) {
     </div>`;
   return { body, actions: `<button class="btn primary" data-act="newEval" data-a="${a.id}">${icon('plus', 'sm')}<span class="lbl">New evaluation</span></button>` };
 }
-function trialQuality(tr) {
+/* Trials that vary a lot (names can be changed: the evaluation calls the squat jump NCMJ) */
+function trialQuality(tr, names = {}) {
   const out = [];
   const cv = arr => { const v = arr.filter(x => x > 0); return v.length >= 2 ? sd(v) / mean(v) * 100 : null; };
-  [['cmj', 'CMJ height', 5], ['sj', 'Squat jump height', 5], ['cmjPF', 'CMJ peak propulsive force', 5]].forEach(([k, l, lim]) => { const c = tr[k] && cv(tr[k]); if (c != null && c > lim) out.push(`${l}: trials vary ${fmtNum(c, 1)}% (aim ≤${lim}%) — consider extra trials.`); });
+  [['cmj', 'CMJ height', 5], ['sj', 'Squat jump height', 5], ['cmjPF', 'CMJ peak propulsive force', 5]].forEach(([k, l, lim]) => { const c = tr[k] && cv(tr[k]); if (c != null && c > lim) out.push(`${names[k] || l}: trials vary ${fmtNum(c, 1)}% (aim ≤${lim}%) — consider extra trials.`); });
   if (tr.imtpPF) { const v = tr.imtpPF.filter(x => x > 0); if (v.length >= 2 && Math.max(...v) - Math.min(...v) > 250) out.push(`IMTP: trials differ by ${fmtNum(Math.max(...v) - Math.min(...v), 0)} N (>250 N) — perform another trial (Comfort et al. 2019).`); }
   return out;
 }
 
-/* ---------- Evaluation entry form (the data points the profile needs) ---------- */
 /* ---------- Evaluation entry ----------
-   Force plate: the most informative metrics are shown by default; the rest can be added
-   (and stay in the form until removed). Single-leg isometrics left/right, movement screen 1–5 + notes. */
-/* The metrics with high-school standards are shown by default */
-/* v1.19: asymmetry, the isometric calf push and the 10 yd build + 10 yd fly are no longer part of the evaluation
-   (saved results stay on each test, and the form leaves them alone when an old evaluation is edited) */
-const EVAL_CORE = { cmj: ['rsiMod', 'ttt', 'cmjPP', 'brakeRfd', 'cmDepth'], iso: ['imtpF100', 'imtpF200', 'imtpImp', 'imtpRfd'], dj: ['djRsi', 'djGct'], land: ['dlPlf', 'dlPlfRel', 'dlTts'] };
-const EVAL_MORE = { cmj: ['takeoffVel', 'brakeTime', 'peakBrakeF', 'brakeImp', 'propTime', 'propImp', 'cmjRelPP', 'peakLandF'], iso: ['imtpAvgF', 'imtpTtpf'], dj: ['djHeight', 'dropBox'], land: [] };
-const EVAL_TRIALS = ['sprint10yd', 'fly10yd', 'proAgility', 'cmj', 'cmjPF', 'vj', 'sj', 'imtpPF', 'slImtpL', 'slImtpR'];
+   v1.34 (the force plate was returned): movement screen, speed & agility, then the jumps on OVR Jump:
+   - CMJ and NCMJ (non-countermovement = squat jump, key `sj`): 3 trials each, averaged, with the CMJ ÷ NCMJ
+     ratio (the eccentric utilisation ratio, `eur`, the coach's target 1.05–1.15);
+   - depth jump: 3 trials of height, RSI and ground contact time (the drop jump keys `djHeight`, `djRsi`,
+     `djGct`); the trial with the best RSI counts, so its three numbers belong together;
+   - broad jump: 3 trials, the best counts (as team testing and imports score it).
+   New evaluations are saved with device 'OVR Jump', so their jumps join the OVR Jump series and aren't graded on
+   the force-plate jump standards. Editing an older force-plate evaluation keeps its device and every result the
+   form doesn't show (IMTP, single-leg IMTP, force-plate CMJ metrics, Abalakov, drop landing…).
+   Earlier: v1.19 dropped asymmetry, the calf push and the 10 yd build + 10 yd fly (saved results stay). */
+const EVAL_TRIALS = ['sprint10yd', 'fly10yd', 'proAgility', 'cmj', 'sj', 'djHeight', 'djRsi', 'djGct', 'broad'];
 const EVAL_SPEED = { sprint10yd: { n: 2, label: '0–10 yd', mph: 9.144 }, fly10yd: { n: 2, label: '5 yd build + 10 yd fly', mph: 9.144 }, proAgility: { n: 2, label: 'Pro agility (5-10-5)' } };
-/* Timed tests keep the fastest trial; force-plate trials are averaged */
-const evalBest = k => M[k].dir === -1 && EVAL_SPEED[k];
+const EVAL_DJ = ['djHeight', 'djRsi', 'djGct'];
+const EVAL_DEVICE = 'OVR Jump';
 const MPH = 0.44704;
 /* The 10-yard tests accept the split in seconds or the speed in MPH from the timer (anything ≥ 6 is read as MPH) */
 const evalSecs = (k, x) => (EVAL_SPEED[k]?.mph && x >= 6 ? round(EVAL_SPEED[k].mph / (x * MPH), 3) : x);
+/* A typed trial in the form's units: MPH → seconds for the 10-yard tests, milliseconds → seconds for contact time */
+const evalIn = (k, x) => (k === 'djGct' && x >= 5 ? round(x / 1000, 3) : evalSecs(k, x));
+/* Timed tests and the broad jump keep the best trial; jump heights are averaged; the depth jump is scored by trial */
+function evalScore(k, arr) { return EVAL_SPEED[k] ? Math.min(...arr) : k === 'broad' ? Math.max(...arr) : mean(arr); }
+/* The depth-jump trial with the best RSI (typed, else height ÷ contact time); -1 when no trial has an RSI */
+function evalDjBest(pos) {
+  let bi = -1, br = -Infinity;
+  for (let i = 0; i < 3; i++) {
+    const h = pos.djHeight?.[i], g = pos.djGct?.[i];
+    const r = pos.djRsi?.[i] ?? (h > 0 && g > 0 ? U.lenIn(h) / 100 / g : null);
+    if (r != null && r > br) { br = r; bi = i; }
+  }
+  return bi;
+}
+/* Names in the evaluation's own words (error messages) */
+const EVAL_NAME = { cmj: 'CMJ height', sj: 'NCMJ height', djHeight: 'Depth jump height', djRsi: 'Depth jump RSI', djGct: 'Depth jump contact time', broad: 'Broad jump' };
 const SCREEN = [
   { key: 'ohs', label: 'Overhead squat', hint: 'Arms overhead, squat as deep as possible. Heels, knee tracking, torso, arms, hips level.' },
   { key: 'latLunge', label: 'Lateral lunge', hint: 'Each side. Depth, knee over toe, foot flat, trail leg straight, chest up.' },
   { key: 'fwdLunge', label: 'Forward lunge with PVC', hint: 'PVC on head, upper back and sacrum. Each leg. Pipe contact, knee tracking, balance.' },
   { key: 'cars', label: 'FRC CARs series', hint: 'Controlled articular rotations. Range, control, compensations, pain.' },
 ];
-function evalExtras(sec) { return (S.settings.evalExtra || []).filter(k => EVAL_MORE[sec].includes(k)); }
+/* "CMJ ÷ NCMJ ratio 1.12 · In target" for the form */
+function evalRatioHtml(a, cmj, sj) {
+  if (!(cmj > 0 && sj > 0)) return '<span class="faint">Enter CMJ and NCMJ trials to see the CMJ ÷ NCMJ ratio.</span>';
+  const T = STD_BY.eur, r = stdEval(a, 'eur', cmj / sj, today());
+  return `CMJ ÷ NCMJ ratio <b>${fmtNum(cmj / sj, 2)}</b> ${stdBadge(r)} <span class="faint">aim for ${fmtNum(T.lo, 2)}–${fmtNum(T.hi, 2)}</span>`;
+}
 A.newEval = el => {
   const a = getAthlete(el.dataset.a);
   const ed = el.dataset.id ? getRec('tests', el.dataset.id) : null;
+  // an evaluation saved before v1.34 was done on the force plate: its jumps stay force-plate results
+  const fpOld = !!ed && ed.device !== EVAL_DEVICE;
   const lastBm = ed?.bodyMassKg ?? [...testsFor(a.id)].reverse().find(t => t.bodyMassKg)?.bodyMassKg ?? a.massKg;
   const disp = (k, x) => inVal(metricDisp(M[k], x), M[k].kind === 'len' ? 1 : M[k].unit === 's' ? 3 : Math.max(M[k].dec, 2));
   const trialVals = k => (ed?.trials?.[k]?.length ? ed.trials[k] : ed?.m?.[k] != null ? [ed.m[k]] : []);
-  const trialRow = (k, label) => { const n = EVAL_SPEED[k]?.n || 3; return `<div class="eval-trials${n === 2 ? ' two' : ''}"><div class="et-label">${esc(label)} <span class="faint">${esc(EVAL_SPEED[k]?.mph ? 's or mph' : metricUnit(M[k]) || '')}</span></div>${[...Array(n).keys()].map(i => { const v = trialVals(k)[i]; return `<input type="text" inputmode="decimal" data-tr="${k}" data-i="${i}" placeholder="Trial ${i + 1}" aria-label="${esc(label)} trial ${i + 1}" value="${v != null ? esc(disp(k, v)) : ''}">`; }).join('')}<div class="et-avg" data-avg="${k}">—</div></div>`; };
-  const single = (k, removable) => {
-    const d = M[k], v = ed?.m?.[k];
-    const sideSel = d.side ? `<select data-side="${k}" aria-label="Greater side" style="width:auto;min-height:40px">${[['', 'Side'], ['Left', 'Left'], ['Right', 'Right']].map(([x, l]) => `<option value="${x}" ${ed?.sides?.[k] === x ? 'selected' : ''}>${l}</option>`).join('')}</select>` : '';
-    return `<div class="field ev-one" data-one-wrap="${k}"><span class="field-label"><span>${esc(d.label)}</span>${metricUnit(d) ? `<span class="u">${esc(metricUnit(d))}</span>` : ''}${removable ? `<button type="button" class="link ev-x" data-ev-rm="${k}" aria-label="Remove ${esc(d.label)}">×</button>` : ''}</span><div style="display:flex;gap:6px"><input type="text" inputmode="decimal" data-one="${k}" value="${v != null ? esc(disp(k, v)) : ''}">${sideSel}</div></div>`;
-  };
-  const extraKeys = sec => [...new Set([...evalExtras(sec), ...(ed ? EVAL_MORE[sec].filter(k => ed.m?.[k] != null) : [])])];
-  const adder = sec => { const left = EVAL_MORE[sec].filter(k => !extraKeys(sec).includes(k)); return left.length ? `<select data-ev-add="${sec}" class="ev-add" aria-label="Add a metric"><option value="">+ Add metric…</option>${left.map(k => `<option value="${k}">${esc(M[k].label)}</option>`).join('')}</select>` : ''; };
-  const secMetrics = sec => `<div class="fields" data-ev-sec="${sec}">${EVAL_CORE[sec].map(k => single(k, false)).join('')}${extraKeys(sec).map(k => single(k, true)).join('')}</div>${adder(sec)}`;
+  const unitOf = k => (EVAL_SPEED[k]?.mph ? 's or mph' : k === 'djGct' ? 's or ms' : metricUnit(M[k]) || '');
+  const trialRow = (k, label) => { const n = EVAL_SPEED[k]?.n || 3; return `<div class="eval-trials${n === 2 ? ' two' : ''}"><div class="et-label">${esc(label)} <span class="faint">${esc(unitOf(k))}</span></div>${[...Array(n).keys()].map(i => { const v = trialVals(k)[i]; return `<input type="text" inputmode="decimal" data-tr="${k}" data-i="${i}" placeholder="Trial ${i + 1}" aria-label="${esc(label)} trial ${i + 1}" value="${v != null ? esc(disp(k, v)) : ''}">`; }).join('')}<div class="et-avg" data-avg="${k}">—</div></div>`; };
+  const ovr = fpOld ? '' : ' <span class="badge info">OVR Jump</span>';
   const sc = ed?.screen || {};
   const screenHtml = SCREEN.map(x => `<div class="ms-item"><div class="ms-head"><div><b>${esc(x.label)}</b><div class="faint tiny">${esc(x.hint)}</div></div>
       <div class="ms-score" role="radiogroup" aria-label="${esc(x.label)} score">${[1, 2, 3, 4, 5].map(n => `<button type="button" class="${sc[x.key]?.score === n ? 'on' : ''}" data-ms="${x.key}" data-v="${n}" role="radio" aria-checked="${sc[x.key]?.score === n}">${n}</button>`).join('')}</div></div>
@@ -11493,47 +11515,44 @@ A.newEval = el => {
   openModal({
     title: `${ed ? 'Edit' : 'New'} evaluation — ${athleteName(a, true)}`, size: 'wide', submit: 'Save',
     body: `
-      <div class="fields">${field('Date', inp('date', ed?.date || today(), 'type="date"'))}${field('Body mass (same day)', numInp('bm', lastBm != null ? inVal(U.massOut(lastBm), 1) : ''), { unit: U.mass(), hint: 'Weigh on the plate before jumping' })}</div>
+      ${fpOld ? `<div class="banner info ev-fp" style="margin:0 0 12px">${icon('info')}<div class="grow small">This evaluation was done on the <b>force plate</b>, so its jump results stay force-plate results. Results this form no longer shows (IMTP, single-leg IMTP, force-plate CMJ metrics, drop landing) are kept as they are; change them in the Testing tab.</div></div>` : ''}
+      <div class="fields">${field('Date', inp('date', ed?.date || today(), 'type="date"'))}${field('Body mass (same day)', numInp('bm', lastBm != null ? inVal(U.massOut(lastBm), 1) : ''), { unit: U.mass(), hint: 'Optional · weigh before testing' })}</div>
       <div class="eval-sec"><h4>1 · Movement screen</h4><p class="hint">Score each movement 1–5 (1 = poor, 5 = excellent) and add notes.</p>
         <div class="ms-list">${screenHtml}</div><div class="ms-total" id="msTotal"></div></div>
       <div class="eval-sec"><h4>2 · Speed & agility</h4><p class="hint">2 trials each, full recovery between. The fastest trial counts. For the 10-yard tests type the split in seconds or the MPH your timer shows.</p>
         ${Object.entries(EVAL_SPEED).map(([k, x]) => trialRow(k, x.label)).join('')}</div>
-      <div class="eval-sec"><h4>3 · Countermovement jump <span class="badge info">profile</span></h4><p class="hint">OVR Force · Jump mode · hands on hips · 3 trials, ~30–60 s rest. Enter each trial. Optional: 2–3 Abalakov jumps (same jump with a free arm swing) give the arm swing gain.</p>
-        ${trialRow('cmj', 'Jump height')}${trialRow('cmjPF', 'Peak propulsive force')}${trialRow('vj', 'Abalakov height (arm swing, optional)')}
-        <div class="kicker" style="margin:8px 0 6px">Key force-plate metrics <span class="faint">(best or average of the same trials)</span></div>${secMetrics('cmj')}</div>
-      <div class="eval-sec"><h4>4 · Squat jump <span class="badge info">profile</span></h4><p class="hint">Hold the bottom (≈90° knee) for 2–3 s, no dip before the push. Discard any trial with a countermovement.</p>
-        ${trialRow('sj', 'Jump height')}</div>
-      <div class="eval-sec"><h4>5 · Isometric mid-thigh pull <span class="badge info">profile</span></h4><p class="hint">OVR Force · Force mode · bar at mid-thigh, knee ≈125–145°, hip ≈140–150° · pre-tension, then pull hard and fast for 3–5 s · 2–3 trials, 1–2 min rest.</p>
-        ${imtpBasisNote()}${trialRow('imtpPF', 'Peak force')}${secMetrics('iso')}</div>
-      <div class="eval-sec"><h4>6 · Single-leg IMTP</h4><p class="hint">Same bar height and set-up, one foot on the plate, other leg free. 2–3 trials each leg.</p>
-        ${trialRow('slImtpL', 'Left leg peak force')}${trialRow('slImtpR', 'Right leg peak force')}<div class="ev-lr" data-lr="slImtp"></div></div>
-      <details class="group" ${ed && (ed.m?.djRsi != null || ed.m?.djGct != null) ? 'open' : ''}><summary>7 · Drop jump (optional)</summary><div class="group-body">${secMetrics('dj')}</div></details>
-      <details class="group" ${ed && ['dlPlf', 'dlPlfRel', 'dlTts'].some(k => ed.m?.[k] != null) ? 'open' : ''}><summary>8 · Drop landing (optional)</summary><div class="group-body"><p class="hint" style="margin-top:0">Step off a 30 cm box (boys 30–45 cm), land on the plate and hold still. Enter the peak landing force in N or × body weight.</p>${secMetrics('land')}</div></details>
-      <div class="computed" id="evalOut">Enter CMJ, squat jump and IMTP trials to see the profile.</div>
-      <p class="faint tiny" style="margin:8px 0 0">Metrics you add with “+ Add metric” stay in this form for future evaluations until you remove them (×).</p>`,
+      <div class="eval-sec"><h4>3 · Countermovement jump (CMJ)${ovr}</h4><p class="hint">Hands on hips, quick dip and jump as high as possible. 3 trials, about 30–60 s rest. The average counts.</p>
+        ${trialRow('cmj', 'Jump height')}</div>
+      <div class="eval-sec"><h4>4 · Non-countermovement jump (NCMJ)${ovr}</h4><p class="hint">Squat jump: hands on hips, hold the bottom (about 90° at the knee) for 2–3 s, then jump with no dip. Discard any trial with a countermovement. 3 trials; the average counts.</p>
+        ${trialRow('sj', 'Jump height')}<div class="ev-lr ev-ratio" data-ratio></div></div>
+      <div class="eval-sec"><h4>5 · Depth jump${ovr}</h4><p class="hint">Step off the box (don’t jump down), land and jump straight back up as high and as fast as possible. 3 trials: enter the height, RSI and ground contact time OVR Jump shows for each. The trial with the best RSI counts.</p>
+        ${trialRow('djHeight', 'Jump height')}${trialRow('djRsi', 'RSI')}${trialRow('djGct', 'Ground contact time')}<div class="ev-lr" data-dj></div></div>
+      <div class="eval-sec"><h4>6 · Broad jump</h4><p class="hint">Two-foot take-off and landing; measure from the start line to the back of the nearest heel. 3 trials; the best counts.</p>
+        ${trialRow('broad', 'Distance')}</div>`,
     onSubmit: (v, form, m) => {
       const R = read(m);
       if (!isDS(v.date)) return 'Choose a date.';
       if (R.bad.length) return 'Check these values: ' + R.bad.join(', ');
-      if (!Object.keys(R.avg).length && !Object.keys(R.one).length && !Object.keys(R.screen).length) return 'Enter at least one result or movement score.';
+      if (!Object.keys(R.avg).length && !Object.keys(R.screen).length) return 'Enter at least one result or movement score.';
       const bm = num(v.bm);
       const mm = {};
-      Object.entries({ ...R.one, ...R.avg }).forEach(([k, x]) => { mm[k] = metricIn(M[k], x); });
+      Object.entries(R.avg).forEach(([k, x]) => { mm[k] = metricIn(M[k], x); });
       const trials = {};
       Object.entries(R.trials).forEach(([k, arr]) => { if (arr.length) trials[k] = arr.map(x => metricIn(M[k], x)); });
-      const ex = ed || S.tests.find(t => t.athleteId === a.id && t.date === v.date);
-      const sides = { ...(ex?.sides || {}), ...R.sides };
+      // a new evaluation joins one already made on OVR Jump that day (never a force-plate, session, team or imported test)
+      const ex = ed || S.tests.find(t => t.athleteId === a.id && t.date === v.date && t.evaluation && t.device === EVAL_DEVICE && !t.workoutId && !t.readinessId && !t.teamTestId);
       const base = ex ? { ...ex } : { athleteId: a.id, sides: {}, notes: 'Evaluation' };
-      // when editing, the form is the source of truth for every field it shows
-      const shown = new Set([...EVAL_TRIALS, ...Object.values(EVAL_CORE).flat(), ...$$('[data-one]', m.wrap).map(i => i.dataset.one)]);
+      // when editing, the form is the source of truth for every field it shows; everything else on the test is kept
+      const shown = new Set(EVAL_TRIALS);
       const keepM = ed ? Object.fromEntries(Object.entries(ex.m || {}).filter(([k]) => !shown.has(k))) : (ex?.m || {});
       const keepT = ed ? Object.fromEntries(Object.entries(ex.trials || {}).filter(([k]) => !shown.has(k))) : (ex?.trials || {});
-      const rec = { ...base, date: v.date, m: { ...keepM, ...mm }, trials: { ...keepT, ...trials }, sides, isoType: 'IMTP', evaluation: true,
-        screen: Object.keys(R.screen).length ? R.screen : (ed ? undefined : ex?.screen), bodyMassKg: bm > 0 ? U.massIn(bm) : (ex?.bodyMassKg ?? null) };
+      const rec = { ...base, date: v.date, m: { ...keepM, ...mm }, trials: { ...keepT, ...trials }, sides: { ...(ex?.sides || {}) }, isoType: ex?.isoType || 'IMTP', evaluation: true,
+        screen: Object.keys(R.screen).length ? R.screen : (ed ? undefined : ex?.screen), bodyMassKg: bm > 0 ? U.massIn(bm) : (ex?.bodyMassKg ?? null),
+        device: ex ? ex.device : EVAL_DEVICE };
       if (!rec.screen) delete rec.screen;
+      if (!rec.device) delete rec.device;
       const saved = upsert('tests', rec);
-      const miss = ['cmj', 'cmjPF', 'sj', 'imtpPF'].filter(k => rec.m[k] == null);
-      toast(miss.length && miss.length < 4 ? `Saved. Still needed for the profile: ${miss.map(k => M[k].label).join(', ')}` : 'Evaluation saved');
+      toast('Evaluation saved');
       // a new evaluation goes straight to its report; an edit stays where it was opened
       if (!ed) go(`#/evalreport/${saved.id}`); else refresh();
     },
@@ -11541,72 +11560,53 @@ A.newEval = el => {
     onMount: m => {
       const upd = () => {
         const R = read(m);
-        Object.keys(R.avg).concat(EVAL_TRIALS).forEach(k => {
+        EVAL_TRIALS.forEach(k => {
           const el = $(`[data-avg="${k}"]`, m.wrap); if (!el) return;
           const v = R.avg[k];
-          el.textContent = !v ? '—' : evalBest(k) ? `Best ${fmtNum(v, 2)} s${EVAL_SPEED[k].mph ? ` · ${fmtNum(EVAL_SPEED[k].mph / v / MPH, 1)} mph` : ''}` : 'Avg ' + fmtNum(v, M[k].kind === 'len' ? 1 : 0);
+          el.textContent = v == null ? '—' : EVAL_SPEED[k] ? `Best ${fmtNum(v, 2)} s${EVAL_SPEED[k].mph ? ` · ${fmtNum(EVAL_SPEED[k].mph / v / MPH, 1)} mph` : ''}`
+            : k === 'broad' ? `Best ${fmtNum(v, 1)}` : EVAL_DJ.includes(k) ? fmtNum(v, k === 'djGct' ? 3 : k === 'djRsi' ? 2 : 1) : 'Avg ' + fmtNum(v, 1);
         });
-        const bmKg = U.massIn(num($('[name=bm]', m.wrap).value) || 0) || null;
-        // single-leg IMTP: relative force (average of both legs ÷ body mass)
-        const L = R.avg.slImtpL, Rr = R.avg.slImtpR, lr = $('[data-lr="slImtp"]', m.wrap);
-        if (lr) lr.innerHTML = L > 0 && Rr > 0 && bmKg ? `Relative <b>${fmtNum((L + Rr) / 2 / bmKg, 1)} N/kg</b> (both legs, average)` : '';
+        const tq = trialQuality({ cmj: R.trials.cmj, sj: R.trials.sj }, { sj: 'NCMJ height' });
+        $('[data-ratio]', m.wrap).innerHTML = evalRatioHtml(a, R.avg.cmj, R.avg.sj) + (tq.length ? `<div class="ev-warn">${tq.map(esc).join('<br>')}</div>` : '');
+        $('[data-dj]', m.wrap).textContent = R.djTrial >= 0 && EVAL_DJ.some(k => R.trials[k].length > 1) ? `Trial ${R.djTrial + 1} has the best RSI: its height, RSI and contact time count.` : '';
         const scored = Object.values(R.screen).filter(x => x.score), tot = scored.reduce((s2, x) => s2 + x.score, 0), nS = scored.length;
         $('#msTotal', m.wrap).innerHTML = nS ? `Movement score <b>${tot}</b> / ${nS * 5}${nS < 4 ? ` <span class="faint">(${nS} of 4 scored)</span>` : ''}` : '';
-        const out = $('#evalOut', m.wrap);
-        if (!(R.avg.cmj && R.avg.cmjPF && R.avg.sj && R.avg.imtpPF)) { out.textContent = 'Enter CMJ, squat jump and IMTP trials to see the profile.'; return; }
-        const p = profileFromTest({ m: { cmj: U.lenIn(R.avg.cmj), sj: U.lenIn(R.avg.sj), cmjPF: R.avg.cmjPF, imtpPF: R.avg.imtpPF }, isoType: 'IMTP', date: today(), bodyMassKg: bmKg });
-        if (!p) { out.textContent = 'Add today’s body mass: your IMTP forces are net (above body weight), and DSI needs total force.'; return; }
-        const tq = trialQuality({ cmj: R.trials.cmj, sj: R.trials.sj, cmjPF: R.trials.cmjPF, imtpPF: R.trials.imtpPF });
-        out.innerHTML = `Profile: <b style="color:${PROFILES[p.primary].color}">${PROFILES[p.primary].label}</b>${p.secondary ? ` with ${PROFILES[p.secondary].label.toLowerCase()} tendency` : ''} · DSI <b>${fmtNum(p.dsi, 2)}</b> · EUR <b>${fmtNum(p.eur, 2)}</b>${tq.length ? `<br><span style="color:var(--warn)">${tq.map(esc).join('<br>')}</span>` : ''}`;
       };
       m.wrap.addEventListener('input', upd);
       m.wrap.addEventListener('click', e => {
         const b = e.target.closest('[data-ms]');
-        if (b) { const on = b.classList.contains('on'); $$(`[data-ms="${b.dataset.ms}"]`, m.wrap).forEach(x => { x.classList.remove('on'); x.setAttribute('aria-checked', 'false'); }); if (!on) { b.classList.add('on'); b.setAttribute('aria-checked', 'true'); } upd(); return; }
-        const rm = e.target.closest('[data-ev-rm]');
-        if (rm) {
-          const k = rm.dataset.evRm;
-          S.settings.evalExtra = (S.settings.evalExtra || []).filter(x => x !== k); persist();
-          const w = $(`[data-one-wrap="${k}"]`, m.wrap); const sec = w?.closest('[data-ev-sec]')?.dataset.evSec;
-          w?.remove();
-          const selEl = sec && $(`[data-ev-add="${sec}"]`, m.wrap);
-          if (selEl && !selEl.querySelector(`option[value="${k}"]`)) selEl.insertAdjacentHTML('beforeend', `<option value="${k}">${esc(M[k].label)}</option>`);
-          upd();
-        }
-      });
-      m.wrap.addEventListener('change', e => {
-        const ad = e.target.closest('[data-ev-add]');
-        if (!ad || !ad.value) return;
-        const k = ad.value, sec = ad.dataset.evAdd;
-        S.settings.evalExtra = [...new Set([...(S.settings.evalExtra || []), k])]; persist();
-        $(`[data-ev-sec="${sec}"]`, m.wrap).insertAdjacentHTML('beforeend', single(k, true));
-        ad.querySelector(`option[value="${k}"]`)?.remove(); ad.value = '';
-        if (ad.options.length <= 1) ad.remove();
-        $(`[data-one="${k}"]`, m.wrap)?.focus();
+        if (b) { const on = b.classList.contains('on'); $$(`[data-ms="${b.dataset.ms}"]`, m.wrap).forEach(x => { x.classList.remove('on'); x.setAttribute('aria-checked', 'false'); }); if (!on) { b.classList.add('on'); b.setAttribute('aria-checked', 'true'); } upd(); }
       });
       upd();
     },
   });
   function read(m) {
-    const trials = {}, avg = {}, one = {}, bad = [], sides = {}, screen = {};
+    const trials = {}, avg = {}, bad = [], screen = {}, pos = {};
     EVAL_TRIALS.forEach(k => {
-      trials[k] = $$(`[data-tr="${k}"]`, m.wrap).map(i => i.value.trim()).filter(Boolean).map(s2 => { const x = evalSecs(k, num(s2)); if (!(x > 0) || (EVAL_SPEED[k] && x > 15)) bad.push(`${M[k].label} “${s2}”`); return x; }).filter(x => x > 0);
-      if (trials[k].length) avg[k] = evalBest(k) ? Math.min(...trials[k]) : mean(trials[k]);
+      // by position, so the depth jump's three numbers stay with their trial
+      pos[k] = $$(`[data-tr="${k}"]`, m.wrap).map(i => {
+        const s2 = i.value.trim();
+        if (!s2) return null;
+        const x = evalIn(k, num(s2)), cm = M[k].kind === 'len' ? U.lenIn(x) : null;
+        if (!(x > 0) || (EVAL_SPEED[k] && x > 15) || (k === 'djGct' && x > 2) || (cm != null && cm > (k === 'broad' ? 457 : 152.4))) { bad.push(`${EVAL_NAME[k] || M[k].label} “${s2}”`); return null; }
+        return x;
+      });
+      trials[k] = pos[k].filter(x => x != null);
+      if (trials[k].length && !EVAL_DJ.includes(k)) avg[k] = evalScore(k, trials[k]);
     });
-    $$('[data-one]', m.wrap).forEach(i => {
-      const k = i.dataset.one, s2 = i.value.trim();
-      if (!s2) return;
-      const x = num(s2);
-      if (x == null || x < 0 || (M[k].unit === '%' && x > 100)) bad.push(`${M[k].label} “${s2}”`); else one[k] = x;
-    });
-    $$('[data-side]', m.wrap).forEach(sl => { if (sl.value && one[sl.dataset.side] != null) sides[sl.dataset.side] = sl.value; });
+    const djTrial = evalDjBest(pos);
+    if (djTrial >= 0) EVAL_DJ.forEach(k => { if (pos[k][djTrial] != null) avg[k] = pos[k][djTrial]; });
+    else {   // no RSI on any trial: the highest jump and the shortest contact
+      if (trials.djHeight.length) avg.djHeight = Math.max(...trials.djHeight);
+      if (trials.djGct.length) avg.djGct = Math.min(...trials.djGct);
+    }
     SCREEN.forEach(x => {
       const on = $(`[data-ms="${x.key}"].on`, m.wrap), notes = $(`[data-msn="${x.key}"]`, m.wrap).value.trim();
       if (on || notes) screen[x.key] = { score: on ? +on.dataset.v : null, notes: notes.slice(0, 2000) };
     });
     Object.keys(screen).forEach(k => { if (screen[k].score == null && !screen[k].notes) delete screen[k]; });
     Object.values(screen).forEach(x => { if (x.score == null) delete x.score; });
-    return { trials, avg, one, bad, sides, screen };
+    return { trials, avg, bad, screen, djTrial };
   }
 };
 function evalHistory(a, profiles) {
@@ -11615,7 +11615,7 @@ function evalHistory(a, profiles) {
   return `<div class="list">${evs.map(t => {
     const p = profiles.find(x => x.testId === t.id), tm = testMetrics(t);
     const ms = screenTotal(t);
-    const bits = [p ? `DSI ${fmtNum(p.dsi, 2)} · EUR ${fmtNum(p.eur, 2)}` : '', ms ? `movement ${ms.total}/${ms.max}` : ''].filter(Boolean).join(' · ');
+    const bits = [p ? `DSI ${fmtNum(p.dsi, 2)} · EUR ${fmtNum(p.eur, 2)}` : tm.eur != null ? `CMJ ÷ NCMJ ${fmtNum(tm.eur, 2)}` : '', ms ? `movement ${ms.total}/${ms.max}` : ''].filter(Boolean).join(' · ');
     return `<div class="eh-row"><button class="row" data-act="newEval" data-a="${a.id}" data-id="${t.id}">${p ? `<span class="prof-sw" style="background:${PROFILES[p.primary].color}"></span>` : `<span class="prof-sw" style="background:var(--surface-3)"></span>`}<span class="row-main"><span class="row-title">${p ? esc(PROFILES[p.primary].label) + (p.secondary ? ` · ${esc(PROFILES[p.secondary].label.toLowerCase())}` : '') : 'Evaluation'}</span><span class="row-sub">${esc(fmtDateFull(t.date))}${bits ? ' · ' + esc(bits) : ''}</span></span>${icon('chevR', 'sm')}</button><a class="btn sm" href="#/evalreport/${t.id}" aria-label="Evaluation report, ${esc(fmtDateFull(t.date))}">${icon('file', 'sm')}Report</a></div>`;
   }).join('')}</div>`;
 }
@@ -11654,6 +11654,21 @@ function speedCard(a) {
   return `<div class="card"><div class="card-head"><h3>Speed & agility</h3><span class="sub">latest · fastest trial</span></div><div class="tiles">${rows.join('')}</div>
     <p class="faint tiny" style="margin:8px 0 0">Change vs the previous test, coloured only when bigger than normal timing noise. MPH is the average speed over the 10 yards.</p></div>`;
 }
+/* The evaluation's jumps, latest of each (heights compared within one method: OVR Jump or force plate) */
+const EVAL_JUMPS = [['cmj', 'CMJ'], ['sj', 'NCMJ'], ['eur', 'CMJ ÷ NCMJ'], ['djRsi', 'Depth jump RSI'], ['djHeight', 'Depth jump height'], ['djGct', 'Depth jump contact'], ['broad', 'Broad jump']];
+function jumpCard(a) {
+  const tiles = EVAL_JUMPS.map(([k, label]) => {
+    const ser = sameMethod(k, metricSeries(a.id, k));
+    if (!ser.length) return '';
+    const t = trendOf(ser, M[k]), v = t.last.v, ft = FT_KEYS.includes(k) && jumpMethod(t.last.dev) === 'ft';
+    const r = k === 'eur' ? stdEval(a, 'eur', v, t.last.date) : null;
+    return `<div class="tile" data-jt="${k}"><div class="t-name">${esc(label)}</div><div class="t-val">${esc(fmtMetric(M[k], v, false))} <small>${esc(metricUnit(M[k]) || '')}</small></div>
+      <div class="t-foot">${r ? stdBadge(r, true) : t.dPrevPct != null ? deltaHtml(M[k], t.dPrevPct) : `<span class="faint tiny">${esc(fmtDate(t.last.date))}</span>`}${ft ? '<span class="faint tiny">OVR Jump</span>' : ''}</div></div>`;
+  }).filter(Boolean);
+  if (!tiles.length) return '';
+  return `<div class="card"><div class="card-head"><h3>Jumps</h3><span class="sub">latest</span></div><div class="tiles">${tiles.join('')}</div>
+    <p class="faint tiny" style="margin:8px 0 0">CMJ ÷ NCMJ is the eccentric utilisation ratio (target ${fmtNum(STD_BY.eur.lo, 2)}–${fmtNum(STD_BY.eur.hi, 2)}). Changes vs the previous test are coloured only when bigger than normal noise; OVR Jump results are compared only with OVR Jump results.</p></div>`;
+}
 function athleteProfileSummary(aid) {
   const p = athleteProfiles(aid).pop();
   return p ? { ...p, label: PROFILES[p.primary].label + (p.secondary ? ` (${PROFILES[p.secondary].label.toLowerCase()} tendency)` : '') } : null;
@@ -11666,23 +11681,34 @@ function athleteProfileSummary(aid) {
    Numbers and levels only: no AI text and no generated conclusions. The only
    words added are the coach's own (optional notes, movement-screen notes).
    ========================================================= */
-const EVAL_REPORT = [
-  ['Speed & agility', ['sprint10yd', 'fly10yd', 'proAgility', 'sprint10', 'sprint20yd', 'sprint40yd']],
-  ['Countermovement jump', ['cmj', 'cmjRelPP', 'rsiMod', 'ttt', 'brakeRfd', 'cmjPF', 'cmjPP', 'cmDepth', 'takeoffVel', 'brakeTime', 'peakBrakeF', 'brakeImp', 'propTime', 'propImp', 'peakLandF']],
-  ['Abalakov jump (arm swing)', ['vj', 'armSwing']],
-  ['Squat jump', ['sj', 'eur']],
-  ['Isometric mid-thigh pull', ['imtpPF', 'imtpRel', 'imtpF100Rel', 'imtpF200Rel', 'imtpF100', 'imtpF200', 'imtpImp', 'imtpRfd', 'imtpAvgF', 'imtpTtpf']],
-  ['Single-leg IMTP', ['slImtpL', 'slImtpR', 'slImtpRel']],
-  ['Drop jump', ['djRsi', 'djGct', 'djHeight', 'dropBox']],
-  ['Drop landing', ['dlPlfRel', 'dlPlf', 'dlTts']],
-];
+/* Sections by how the evaluation was measured. On OVR Jump (v1.34) the jumps are the CMJ, the NCMJ with the
+   CMJ ÷ NCMJ ratio, the depth jump and the broad jump, with names that fit those sections; older force-plate
+   evaluations keep their own sections and names (IMTP, single-leg IMTP, drop jump, drop landing…). */
+const EVAL_REP_FP = ['cmjRelPP', 'rsiMod', 'ttt', 'brakeRfd', 'cmjPF', 'cmjPP', 'cmDepth', 'takeoffVel', 'brakeTime', 'peakBrakeF', 'brakeImp', 'propTime', 'propImp', 'peakLandF'];
+function evalRepSections(t) {
+  const ovr = t.device === EVAL_DEVICE;
+  const dj = [ovr ? 'Depth jump' : 'Drop jump', ovr ? ['djHeight', 'djRsi', 'djGct', 'dropBox'] : ['djRsi', 'djGct', 'djHeight', 'dropBox']];
+  return [
+    ['Speed & agility', ['sprint10yd', 'fly10yd', 'proAgility', 'sprint10', 'sprint20yd', 'sprint40yd']],
+    [ovr ? 'Countermovement jump (CMJ)' : 'Countermovement jump', ['cmj', ...EVAL_REP_FP]],
+    ['Abalakov jump (arm swing)', ['vj', 'armSwing']],
+    [ovr ? 'Non-countermovement jump (NCMJ)' : 'Squat jump', ['sj', 'eur']],
+    ...(ovr ? [dj, ['Broad jump', ['broad']]] : []),
+    ['Isometric mid-thigh pull', ['imtpPF', 'imtpRel', 'imtpF100Rel', 'imtpF200Rel', 'imtpF100', 'imtpF200', 'imtpImp', 'imtpRfd', 'imtpAvgF', 'imtpTtpf']],
+    ['Single-leg IMTP', ['slImtpL', 'slImtpR', 'slImtpRel']],
+    ...(ovr ? [] : [dj, ['Broad jump', ['broad']]]),
+    ['Drop landing', ['dlPlfRel', 'dlPlf', 'dlTts']],
+  ];
+}
+/* Row names inside the OVR Jump sections ("Jump height" under Depth jump, not "Drop jump height") */
+const EVAL_REP_LABEL = { cmj: 'Jump height', sj: 'Jump height', eur: 'CMJ ÷ NCMJ ratio', djHeight: 'Jump height', djRsi: 'RSI', djGct: 'Ground contact time', broad: 'Distance' };
 /* Results never shown on this report (no longer part of the evaluation) */
 const evalRepSkip = k => /asym/i.test(k) || /^calfIso/.test(k) || k === 'fly10yd10';
 
 /* The rows of one evaluation: graded where the chart has a standard, plain otherwise */
 function evalReportData(a, t) {
   const tm = testMetrics(t), age = ageAt(a.dob, t.date), sex = a.sex === 'M' || a.sex === 'F' ? a.sex : null;
-  const pt = { iso: t.isoType, dev: t.device };
+  const pt = { iso: t.isoType, dev: t.device }, ovr = t.device === EVAL_DEVICE;
   const used = new Set();
   const row = k => {
     used.add(k);
@@ -11690,9 +11716,11 @@ function evalReportData(a, t) {
     if (v == null || !Number.isFinite(v) || !d || evalRepSkip(k)) return null;
     const s = STD_BY[k];
     const r = s && stdPtOk(s, pt) ? stdEval(a, k, v, t.date, t.bodyMassKg) : null;
-    return { k, d, v, r: r && !r.need ? r : null, need: r?.need || null };
+    // jump heights timed by OVR Jump aren't graded on the force-plate standards (stdPtOk)
+    const ft = !!s?.len && jumpMethod(t.device) === 'ft';
+    return { k, d, v, label: (ovr && EVAL_REP_LABEL[k]) || d.label, r: r && !r.need ? r : null, need: r?.need || (ft ? 'ft' : null) };
   };
-  const sections = EVAL_REPORT.map(([title, keys]) => ({ title, rows: keys.map(row).filter(Boolean) }));
+  const sections = evalRepSections(t).map(([title, keys]) => ({ title, rows: keys.map(row).filter(Boolean) }));
   // anything else typed in this evaluation (metrics added with "+ Add metric")
   const other = Object.keys(t.m || {}).filter(k => !used.has(k) && M[k] && !M[k].calc).map(row).filter(Boolean);
   if (other.length) sections.push({ title: 'Other results', rows: other });
@@ -11700,7 +11728,7 @@ function evalReportData(a, t) {
   const counts = STD_LV.map(([key, label], i) => ({ key, label, n: graded.filter(x => !x.r.target && x.r.lv === i).length }));
   // the athlete's first evaluation is the initial one (their starting point); later ones are re-evaluations
   const first = testsFor(a.id).find(x => x.evaluation);
-  return { a, t, tm, age, sex, inAge: age != null && age >= STD_AGES[0] && age <= STD_AGES[1], sections: sections.filter(x => x.rows.length), graded, counts, screen: screenTotal(t), initial: !first || first.id === t.id || first.date >= t.date, first };
+  return { a, t, tm, ovr, age, sex, inAge: age != null && age >= STD_AGES[0] && age <= STD_AGES[1], sections: sections.filter(x => x.rows.length), graded, counts, screen: screenTotal(t), initial: !first || first.id === t.id || first.date >= t.date, first };
 }
 const evalRepVal = x => (x.r ? stdVal(x.r) : `${fmtMetric(x.d, x.v)}`);
 /* "Average 15–18 in · Good 19–22 in · Elite 23+ in" for the athlete's sex */
@@ -11717,7 +11745,7 @@ function evalReportHtml(D) {
   const bar = r => { const lv = r.target ? TGT_LV : STD_LV; return `<span class="r-lvbar lv-${stdLvKey(r)}${r.target ? ' three' : ''}">${lv.map((_, i) => `<i class="${r.target ? (i === r.lv ? 'on' : '') : i <= r.lv ? 'on' : ''}"></i>`).join('')}</span>`; };
   const mark = s => (s?.prov ? '<sup>*</sup>' : s?.lowRel ? '<sup>†</sup>' : '');
   const level = x => x.r ? `<span class="r-pill lv-${stdLvKey(x.r)}${x.r.inAge && !x.r.s.prov && !x.r.s.lowRel ? '' : ' ref'}">${esc(stdLvName(x.r))}</span>`
-    : x.need === 'sex' ? '<span class="r-sub">Needs sex on the profile</span>' : x.need === 'bm' ? '<span class="r-sub">Needs body mass</span>' : '<span class="r-sub">No standard</span>';
+    : x.need === 'ft' ? '<span class="r-sub">OVR Jump: not graded</span>' : x.need === 'sex' ? '<span class="r-sub">Needs sex on the profile</span>' : x.need === 'bm' ? '<span class="r-sub">Needs body mass</span>' : '<span class="r-sub">No standard</span>';
   const flags = D.sections.flatMap(x => x.rows).map(x => x.r?.s).filter(Boolean);
   const h = txt => `<h3 class="r-h">${esc(txt)}</h3>`;
   const ageLine = D.age == null ? 'Add a birth date to the profile to grade by age.'
@@ -11729,16 +11757,16 @@ function evalReportHtml(D) {
       <div class="r-brand">${brandMark(b, 'report')}</div>
       <div class="r-title"><div class="r-t1">${D.initial ? 'Initial Evaluation' : 'Re-evaluation'}</div><div class="r-t2">${esc(fmtDateFull(t.date))}</div></div>
     </header>
-    <div class="r-kind eval"><span class="r-kind-tag">${D.initial ? 'Starting point' : 'Re-evaluation'}</span><span class="r-kind-txt">${esc(a.firstName)}’s results on ${esc(fmtDateFull(t.date))}, each graded against the ${esc(bizName())} high-school standards.${D.initial ? ' Progress reports compare every later test with these numbers.' : ` The initial evaluation was on ${esc(fmtDateFull(D.first.date))}.`}</span></div>
+    <div class="r-kind eval"><span class="r-kind-tag">${D.initial ? 'Starting point' : 'Re-evaluation'}</span><span class="r-kind-txt">${esc(a.firstName)}’s results on ${esc(fmtDateFull(t.date))}, graded against the ${esc(bizName())} high-school standards where they apply.${D.initial ? ' Progress reports compare every later test with these numbers.' : ` The initial evaluation was on ${esc(fmtDateFull(D.first.date))}.`}</span></div>
     <section class="r-athlete">
       <div><div class="r-name">${esc(athleteName(a))}</div><div class="r-meta">${esc([a.sport, a.position, a.team, D.age != null ? `Age ${D.age}` : '', { M: 'Male', F: 'Female' }[D.sex] || '', t.bodyMassKg ? `Body mass ${fmtMass(t.bodyMassKg)}` : ''].filter(Boolean).join(' · '))}</div></div>
       <div class="r-prep"><div>Coach ${esc(S.settings.coachName || bizName())}</div><div>${esc(fmtDateFull(t.date))}</div></div>
     </section>
-    ${D.sex && D.graded.length ? `<section class="r-kpis">${D.counts.slice().reverse().map(c => `<div class="r-kpi"><div class="r-kpi-v">${c.n}</div><div class="r-kpi-l">${esc(c.label)}</div></div>`).join('')}</section>` : ''}
+    ${D.sex && D.counts.some(c => c.n) ? `<section class="r-kpis">${D.counts.slice().reverse().map(c => `<div class="r-kpi"><div class="r-kpi-v">${c.n}</div><div class="r-kpi-l">${esc(c.label)}</div></div>`).join('')}</section>` : ''}
     <section class="r-sec"><p class="r-note" style="margin-top:0">${ageLine}${D.sex ? '' : ' Sex isn’t on the profile, so results aren’t graded yet.'}</p></section>
     ${D.sections.map(sec => `<section class="r-sec">${h(sec.title)}
       <table class="r-table r-std"><thead><tr><th>Test</th><th>Result</th><th>Level</th><th></th></tr></thead><tbody>
-      ${sec.rows.map(x => `<tr><td>${esc(x.d.label)}${mark(x.r?.s)}${evalRepBands(x, D.sex) ? `<div class="r-sub">${esc(evalRepBands(x, D.sex))}${x.r && !x.r.target && x.r.s.dir === -1 ? ' · lower is better' : ''}</div>` : ''}</td>
+      ${sec.rows.map(x => `<tr><td>${esc(x.label)}${mark(x.r?.s)}${evalRepBands(x, D.sex) ? `<div class="r-sub">${esc(evalRepBands(x, D.sex))}${x.r && !x.r.target && x.r.s.dir === -1 ? ' · lower is better' : ''}</div>` : ''}</td>
         <td class="r-nw"><b>${esc(evalRepVal(x))}</b></td><td>${level(x)}</td><td>${x.r ? bar(x.r) : ''}</td></tr>`).join('')}
       </tbody></table></section>`).join('')}
     ${screen.length ? `<section class="r-sec">${h('Movement screen')}
@@ -11746,7 +11774,7 @@ function evalReportHtml(D) {
       ${screen.map(({ x, r }) => `<tr><td>${esc(x.label)}</td><td class="r-nw"><b>${r.score ? `${r.score} / 5` : '—'}</b></td><td>${esc(r.notes || '')}</td></tr>`).join('')}
       </tbody></table>${D.screen ? `<p class="r-note">Total ${D.screen.total} / ${D.screen.max}. Each movement is scored 1–5 (1 = poor, 5 = excellent).</p>` : ''}</section>` : ''}
     ${t.reportNotes ? `<section class="r-sec">${h('Coach’s notes')}<p class="r-text">${esc(t.reportNotes).replace(/\n/g, '<br>')}</p></section>` : ''}
-    <section class="r-sec"><p class="r-note">Levels: Poor, Average, Good, Elite, from the ${esc(bizName())} high-school standards (ages 14–18, ${esc(sexWord || 'boys and girls')}). A result reaches a level at the number where the chart starts it.${flags.some(s => s.prov) ? ' <sup>*</sup> Provisional standard: still being checked against published data.' : ''}${flags.some(s => s.lowRel) ? ' <sup>†</sup> Less reliable on portable force plates: best used to track change.' : ''} Timed tests keep the fastest trial; force-plate trials are averaged.</p></section>
+    <section class="r-sec"><p class="r-note">Levels: Poor, Average, Good, Elite, from the ${esc(bizName())} high-school standards (ages 14–18, ${esc(sexWord || 'boys and girls')}). A result reaches a level at the number where the chart starts it.${flags.some(s => s.prov) ? ' <sup>*</sup> Provisional standard: still being checked against published data.' : ''}${flags.some(s => s.lowRel) ? ' <sup>†</sup> Less reliable on portable force plates: best used to track change.' : ''} ${D.ovr ? `Timed tests and the broad jump keep the best trial; CMJ and NCMJ heights are the average of the trials; the depth jump is the trial with the best RSI. Jumps were measured with OVR Jump (flight time). The high-school jump-height standards are for force-plate heights, so OVR Jump heights aren’t graded.` : 'Timed tests keep the fastest trial; force-plate trials are averaged.'}</p></section>
     <footer class="r-foot"><div><b>${esc(bizName())}</b>${b.tagline ? ` · ${esc(b.tagline)}` : ''}</div><div>${esc([b.email, b.phone, b.website].filter(Boolean).join(' · '))}</div></footer>
   </article>`;
 }

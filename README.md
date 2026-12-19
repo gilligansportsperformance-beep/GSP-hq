@@ -338,6 +338,17 @@ Source lives in `src/` (fonts in `src/fonts`, all SIL Open Font License). Run `n
 - To save the best time to the athlete’s testing (Testing tab, PRs, leaderboard), use the library’s **Flying 10 yd Test (5 yd build)**. Under **Log in sessions as** you can still set any exercise to Times or Sets & reps by hand.
 - Sessions logged before as lb × reps keep what was typed.
 
+### New in v1.34
+- **The evaluation is done on OVR Jump** (the force plate is gone). It keeps the **movement screen** and **speed & agility**; the jumps are now:
+  - **Countermovement jump (CMJ)**: 3 trials on OVR Jump, the average counts.
+  - **Non-countermovement jump (NCMJ)**: the squat jump, 3 trials, the average counts, with the **CMJ ÷ NCMJ ratio** (the eccentric utilisation ratio) shown live against your chart’s target of 1.05–1.15.
+  - **Depth jump**: 3 trials of jump height, RSI and ground contact time from OVR Jump. The trial with the best RSI counts, so its three numbers belong together. Contact time can be typed in seconds or milliseconds.
+  - **Broad jump**: 3 trials, the best counts.
+- **Removed from the evaluation**: the IMTP, the single-leg IMTP, the drop jump, the force-plate CMJ metrics, the Abalakov jump and drop landing.
+- **The evaluation report** follows the new sections (CMJ, NCMJ with the ratio, depth jump, broad jump). OVR Jump heights are shown but marked “OVR Jump: not graded”, because your jump-height standards are for force-plate heights. The CMJ ÷ NCMJ ratio is graded against its target.
+- **The Evaluation tab** has a **Jumps** card (CMJ, NCMJ, the ratio, depth jump and broad jump, with the change from the last test). The force-plate profile (DSI and EUR) only shows for athletes with force-plate evaluations.
+- **Older force-plate evaluations are unchanged**: their reports keep the IMTP and the other force-plate sections and grades, and editing one keeps every result the form no longer shows.
+
 ## Security & privacy summary
 - **No servers or logins to hack.** Data lives on your devices. The optional cloud copy is encrypted on the device (AES-256-GCM, with the key derived from your passphrase) before it reaches your private GitHub repository.
 - **No third-party code** runs in the app. A hash-pinned Content Security Policy blocks injected scripts and stops data being sent anywhere except Anthropic (only if you use the AI) and GitHub (sync).
